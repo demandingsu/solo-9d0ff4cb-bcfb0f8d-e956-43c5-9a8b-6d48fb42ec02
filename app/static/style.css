@@ -38,3 +38,9 @@ span.ng { color: #c00; font-weight: 700; }
         padding: 2px 10px; margin: 2px; font-size: 13px; }
 .hint { font-size: 12px; color: #777; }
 .muted { color: #999; }
+.rack { border: 1px solid #ddd; border-radius: 6px; padding: 10px 14px; margin: 10px 0; }
+.rack.over { border-color: #e08a8a; background: #fdeaea; }
+.rack h3 { margin: 0 0 8px; font-size: 14px; }
+.rackweight { font-size: 13px; margin-left: 10px; font-weight: 400; }
+.rackweight.ng { color: #c00; font-weight: 700; }
+.rackweight.ok { color: #1a7f1a; }

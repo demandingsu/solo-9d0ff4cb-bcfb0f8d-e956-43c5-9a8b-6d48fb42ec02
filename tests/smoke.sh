@@ -98,6 +98,61 @@ N=$(printf '%s' "$H" | grep -o 'class="ok">合格<' | wc -l)
 N=$(printf '%s' "$H" | grep -o 'class="pull"' | wc -l)
 [ "$N" = "0" ] && { echo "PASS  撤下标记已取消"; PASS=$((PASS+1)); } || { echo "FAIL  撤下标记已取消（实际 $N）"; FAIL=$((FAIL+1)); }
 
+echo "== 12. 周转架：首次上架必须填空桶重量 =="
+req "$BASE/buckets" --data-urlencode 'name=D桶' --data-urlencode 'capacity=50000' >/dev/null
+H=$(req "$BASE/ops/move" --data-urlencode 'bucket_id=4' --data-urlencode 'rack=upper')
+check "无空桶重被拒" "$H" "首次上架必须填写空桶重量"
+H=$(req "$BASE/ops/move" --data-urlencode 'bucket_id=4' --data-urlencode 'rack=upper' --data-urlencode 'tare=9000')
+check "带空桶重上架成功" "$H" "首次上架登记空桶重 9000 克"
+H=$(req "$BASE/")
+check "上层显示 9000/10000" "$H" "总重 9000.00 / 10000 克"
+
+echo "== 13. 架上加料限重：超 1 克被拒，指出层位与超出量，整笔退回 =="
+H=$(req "$BASE/ops/add" --data-urlencode 'bucket_id=4' --data-urlencode 'color=白' --data-urlencode 'grams=1001')
+check "加料超限被拒" "$H" "上层总重将为 10001.00 克"
+check "指出超出 1 克" "$H" "超出 1.00 克"
+check "提示架位称量照旧" "$H" "架位、称量和撤下标记照旧"
+H=$(req "$BASE/")
+check "退回后上层仍 9000" "$H" "总重 9000.00 / 10000 克"
+req "$BASE/ops/add" --data-urlencode 'bucket_id=4' --data-urlencode 'color=白' --data-urlencode 'grams=1000' >/dev/null
+H=$(req "$BASE/")
+check "恰好 10000 允许" "$H" "总重 10000.00 / 10000 克"
+
+echo "== 14. 满载层再上桶被拒；同层满载转倒允许且层重守恒 =="
+req "$BASE/buckets" --data-urlencode 'name=E桶' --data-urlencode 'capacity=50000' >/dev/null
+req "$BASE/buckets" --data-urlencode 'name=F桶' --data-urlencode 'capacity=50000' >/dev/null
+H=$(req "$BASE/ops/move" --data-urlencode 'bucket_id=5' --data-urlencode 'rack=upper' --data-urlencode 'tare=500')
+check "满载上层再上桶被拒" "$H" "超过该层限重"
+# 下层凑满载 20000：E(tare1000+墨9000=10000)，F(tare10000=10000)
+req "$BASE/ops/move" --data-urlencode 'bucket_id=5' --data-urlencode 'rack=lower' --data-urlencode 'tare=1000' >/dev/null
+req "$BASE/ops/add" --data-urlencode 'bucket_id=5' --data-urlencode 'color=白' --data-urlencode 'grams=9000' >/dev/null
+req "$BASE/ops/move" --data-urlencode 'bucket_id=6' --data-urlencode 'rack=lower' --data-urlencode 'tare=10000' >/dev/null
+H=$(req "$BASE/")
+check "下层满载 20000" "$H" "总重 20000.00 / 20000 克"
+H=$(req "$BASE/ops/transfer" --data-urlencode 'src_id=5' --data-urlencode 'dst_id=6' --data-urlencode 'grams=500')
+check "满载同层转倒允许" "$H" "已登记"
+H=$(req "$BASE/")
+check "同层转倒后下层仍 20000" "$H" "总重 20000.00 / 20000 克"
+
+echo "== 15. 跨层转倒撞上层限重被拒；称量更正超重被拒且原记录照旧 =="
+H=$(req "$BASE/ops/transfer" --data-urlencode 'src_id=5' --data-urlencode 'dst_id=4' --data-urlencode 'grams=1')
+check "跨层转倒超上层被拒" "$H" "上层总重将为 10001.00 克"
+# 找 D 桶那笔 1000 克加料的记录号（描述行之后才是 /ops/ID/correct 表单）
+OPID=$(req "$BASE/" | grep -A3 '向「D桶」加入「白」色浆 1000 克' | grep -o '/ops/[0-9]*/correct' | head -1 | grep -o '[0-9]*')
+echo "   （定位到 D 桶加料记录号：$OPID）"
+H=$(req "$BASE/ops/$OPID/correct" --data-urlencode 'grams=1100')
+check "更正致超重被拒" "$H" "更正未保存"
+check "更正冲突指出上层" "$H" "上层"
+check "更正提示原记录照旧" "$H" "原记录和配方判断照旧"
+H=$(req "$BASE/")
+check "退回后上层仍 10000" "$H" "总重 10000.00 / 10000 克"
+
+echo "== 16. 移回地面后不参与层重；移架记录无称量可更正 =="
+req "$BASE/ops/move" --data-urlencode 'bucket_id=4' --data-urlencode 'rack=ground' >/dev/null
+H=$(req "$BASE/")
+check "D 移回地面后上层回落" "$H" "总重 0.00 / 10000 克"
+check "移架记录不可更正" "$H" "移架记录，无称量克数"
+
 rm -f "$JAR"
 echo
 echo "结果：$PASS 通过，$FAIL 失败"

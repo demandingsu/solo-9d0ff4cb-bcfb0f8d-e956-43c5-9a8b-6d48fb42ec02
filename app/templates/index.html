@@ -9,7 +9,7 @@
 <body>
 <header>
   <h1>丝印工坊 · 墨桶配比核对</h1>
-  <p class="sub">水性墨分桶称量记录 · 更正后按原顺序核对 · 合格允差 ±{{ '%g'|format(tol) }} 个百分点</p>
+  <p class="sub">水性墨分桶称量记录 · 更正后按原顺序核对 · 合格允差 ±{{ '%g'|format(tol) }} 个百分点 · 周转架上层限重 10 千克、下层 20 千克</p>
 </header>
 <main>
 
@@ -48,7 +48,7 @@
 </section>
 
 <section>
-  <h2>二、墨桶（每桶容量与实时结论）</h2>
+  <h2>二、墨桶（每桶容量、架位与实时结论）</h2>
   <form method="post" action="{{ url_for('add_bucket') }}" class="inline">
     <input name="name" placeholder="桶名，如 A桶" required>
     <input name="capacity" type="number" step="0.1" min="1" placeholder="容量（克）" required>
@@ -56,7 +56,7 @@
   </form>
   {% if buckets %}
   <table class="grid">
-    <tr><th>桶</th><th>容量</th><th>现墨量</th><th>当前配比（各色克数 / 实际% / 目标%）</th><th>结论</th></tr>
+    <tr><th>桶</th><th>容量</th><th>架位</th><th>空桶重</th><th>现墨量</th><th>当前配比（各色克数 / 实际% / 目标%）</th><th>结论</th></tr>
     {% for b in buckets %}
     <tr>
       <td><strong>{{ b.name }}</strong>
@@ -68,6 +68,8 @@
         {% endif %}
       </td>
       <td>{{ '%g'|format(b.capacity) }} 克</td>
+      <td>{{ b.position_name }}</td>
+      <td>{% if b.tare > 0 %}{{ '%g'|format(b.tare) }} 克{% else %}<span class="muted">未登记</span>{% endif %}</td>
       <td>{{ '%.2f'|format(b.total) }} 克</td>
       <td>
         {% if b.rows %}
@@ -97,8 +99,78 @@
   {% endif %}
 </section>
 
+{% if buckets %}
 <section>
-  <h2>三、登记操作（按整克）</h2>
+  <h2>三、周转架（架位与层重）</h2>
+  <p class="hint">桶可留在架上加料、转倒。首次上架须填该桶空桶重量（克，可用小数），登记后不可更改；
+    层重按该层各桶「空桶重 + 净墨量」合计。上层限重 10 千克（10000 克）、下层限重 20 千克（20000 克）。
+    移桶、加料、转倒或更正称量，每笔做完都会按入账时的架位与称量记录核对层重；超限会指出哪层超了多少并退回整笔。
+    同层已满载时，只要墨量和桶容量允许，桶间转倒仍可登记（层内总毛重不变）。</p>
+  {% for rv in rack_views %}
+  <div class="rack {{ 'over' if rv.over }}">
+    <h3>{{ rv.name }}
+      <span class="rackweight {{ 'ng' if rv.over else 'ok' }}">
+        总重 {{ '%.2f'|format(rv.weight) }} / {{ '%g'|format(rv.limit) }} 克
+        {%- if rv.over %}（已超 {{ '%.2f'|format(rv.weight - rv.limit) }} 克）{% endif %}
+      </span>
+    </h3>
+    {% if rv.members %}
+    <table class="grid">
+      <tr><th>桶</th><th>空桶重（克）</th><th>净墨量（克）</th><th>毛重（克）</th></tr>
+      {% for b in rv.members %}
+      <tr>
+        <td><strong>{{ b.name }}</strong></td>
+        <td>{{ '%g'|format(b.tare) }}</td>
+        <td>{{ '%.2f'|format(b.total) }}</td>
+        <td>{{ '%.2f'|format(b.gross) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="muted">该层暂无桶。</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="rack">
+    <h3>地面桶（不参与层重核对）</h3>
+    {% if ground_members %}
+    <p>{% for b in ground_members %}<span class="chip">{{ b.name }}</span>{% endfor %}</p>
+    {% else %}
+    <p class="muted">地面暂无桶。</p>
+    {% endif %}
+  </div>
+
+  <h3>移桶 / 上下架登记</h3>
+  <table class="grid">
+    <tr><th>桶</th><th>当前架位</th><th>已登记空桶重</th><th>移至（目标架位 + 首次上架空桶重量/克）</th></tr>
+    {% for b in buckets %}
+    <tr>
+      <td><strong>{{ b.name }}</strong></td>
+      <td>{{ b.position_name }}</td>
+      <td>{% if b.tare > 0 %}{{ '%g'|format(b.tare) }} 克{% else %}<span class="muted">未登记</span>{% endif %}</td>
+      <td>
+        <form method="post" action="{{ url_for('op_move') }}" class="inline">
+          <input type="hidden" name="bucket_id" value="{{ b.id }}">
+          <select name="rack">
+            {% for key, label in rack_names.items() %}
+            <option value="{{ key }}" {{ 'selected' if key == b.position else '' }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <input name="tare" type="number" step="0.01" min="0.01"
+                 placeholder="{% if b.tare > 0 %}已登记，无需再填{% else %}首次上架必填{% endif %}"
+                 {{ 'disabled' if b.tare > 0 }}>
+          <button type="submit" class="small">登记移桶</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="hint">移回地面不需要空桶重量；同一桶重复填空桶重量会被拒绝。</p>
+</section>
+{% endif %}
+
+<section>
+  <h2>四、登记操作（按整克）</h2>
   {% if buckets %}
   <div class="cols">
     <form method="post" action="{{ url_for('op_add') }}" class="card">
@@ -131,14 +203,15 @@
   <datalist id="colorlist">
     {% for c in known_colors %}<option value="{{ c }}">{% endfor %}
   </datalist>
-  <p class="hint">转倒按源桶当时的配比分出各色，分量不取整；登记时若墨量不足或超容量会被拒绝并说明原因。</p>
+  <p class="hint">转倒按源桶当时的配比分出各色，分量不取整；登记时若墨量不足、超容量或架位超重会被拒绝并说明原因。
+    桶在架上也可以直接加料、转倒，系统按做完后的层重核对。</p>
   {% else %}
   <p class="muted">先添加桶才能登记操作。</p>
   {% endif %}
 </section>
 
 <section>
-  <h2>四、称量记录（按登记顺序核对）</h2>
+  <h2>五、称量与移架记录（按登记顺序核对）</h2>
   {% if ops %}
   <table class="grid">
     <tr><th>#</th><th>操作</th><th>更正克数</th></tr>
@@ -147,16 +220,20 @@
       <td>{{ op.seq }}</td>
       <td>{{ op.desc }}</td>
       <td>
+        {% if op.type == 'move' %}
+        <span class="muted">移架记录，无称量克数</span>
+        {% else %}
         <form method="post" action="{{ url_for('op_correct', op_id=op.id) }}" class="inline">
           <input name="grams" type="number" min="1" step="1" value="{{ '%g'|format(op.grams) }}">
           <button type="submit" class="small">更正</button>
         </form>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}
   </table>
-  <p class="hint">更正某条克数后，系统按原顺序用实称克数从头核对全部记录；若有步骤因墨量不足或超容量做不成，
-    会指出第一笔冲突且原记录照旧。更正成功时，由合格变为不合格的桶会被标为「须撤下」。</p>
+  <p class="hint">更正某条克数后，系统按原顺序用实称克数从头核对全部记录（含每一步当时的架位层重）；若有步骤因墨量不足、
+    超容量或架位超重做不成，会指出第一笔冲突且原记录照旧。更正成功时，由合格变为不合格的桶会被标为「须撤下」。</p>
   {% else %}
   <p class="muted">暂无记录。</p>
   {% endif %}
